@@ -17,6 +17,8 @@ import android.os.Looper
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import com.hernyt22.watcht22.protocol.Protocol
+import com.hernyt22.watcht22.protocol.WatchSettings
+import java.time.LocalDateTime
 
 /** Mantiene la conexion viva. Las pantallas y el lector de avisos le hablan por [instance]. */
 class WatchService : Service() {
@@ -27,6 +29,8 @@ class WatchService : Service() {
 
     var state = "Sin conectar"
         private set
+
+    val connected get() = state == "Conectado"
 
     /** Nombre tomado del aviso de llamada entrante del telefono. */
     var callerName: String? = null
@@ -49,13 +53,15 @@ class WatchService : Service() {
                 ringing = true
                 // Un instante para que llegue el aviso con el nombre.
                 Handler(Looper.getMainLooper()).postDelayed({
-                    if (ringing) link.send(Step({ Protocol.callRinging(callerName ?: "Llamada") }))
+                    if (ringing && prefs.calls && link.send(Step({ Protocol.callRinging(callerName ?: "Llamada") }))) {
+                        prefs.addLog("Llamada entrante")
+                    }
                 }, 700)
             } else if (ringing) {
                 // Atendida o cortada: el reloj deja de sonar.
                 ringing = false
                 callerName = null
-                link.send(Step({ Protocol.callEnded() }))
+                if (link.send(Step({ Protocol.callEnded() }))) prefs.addLog("Llamada terminada o atendida")
             }
         }
     }
@@ -63,10 +69,10 @@ class WatchService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        link = WatchLink(this, ::update)
+        link = WatchLink(this, ::update, ::appSettings, ::seed)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Conexion con el reloj", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, "Conexión con el reloj", NotificationManager.IMPORTANCE_LOW),
         )
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         registerReceiver(bluetooth, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
@@ -92,6 +98,68 @@ class WatchService : Service() {
 
     fun send(vararg steps: Step) = link.send(*steps)
 
+    /** Con la app en pantalla, para que lo que se toque responda enseguida. */
+    fun boost() = link.boost()
+
+    fun syncTime(): Boolean {
+        val sent = link.sendNow(Step({ Protocol.time(LocalDateTime.now()) }))
+        if (sent) prefs.addLog("Hora sincronizada")
+        return sent
+    }
+
+    /** Solo con el reloj conectado y tras confirmar: nunca queda pendiente ni se repite al reconectar. */
+    fun factoryReset(): Boolean {
+        val sent = link.sendNow(Step({ Protocol.factoryReset() }))
+        if (sent) prefs.addLog("Restablecimiento de fábrica enviado")
+        return sent
+    }
+
+    fun findWatch(): Boolean {
+        val sent = link.sendNow(Step({ Protocol.findWatch() }))
+        if (sent) prefs.addLog("Buscar reloj")
+        return sent
+    }
+
+    /** Guarda el ajuste en la app y lo manda; si no hay conexion, sale al reconectar. */
+    fun change(description: String, frame: ByteArray, expected: (WatchSettings) -> WatchSettings): Boolean {
+        prefs.wanted = expected(prefs.wanted)
+        val sent = link.sendNow(Step({ frame }))
+        prefs.addLog(if (sent) description else "$description (al reconectar)")
+        return sent
+    }
+
+    /** Al conectar el reloj recibe lo elegido en la app; solo se le pregunta lo que la app no sabe. */
+    private fun appSettings(): List<Step> {
+        val w = prefs.wanted
+        val frames = listOfNotNull(
+            w.raiseToWake?.let { Protocol.raiseToWake(it) },
+            w.doNotDisturb?.let { Protocol.doNotDisturb(it) },
+            w.sedentary?.let { Protocol.sedentaryReminder(it, prefs.moveFrom, prefs.moveTo) },
+            w.h12?.let { Protocol.timeFormat(it) },
+            if (prefs.drinkChosen) Protocol.drinkReminder(prefs.drink, prefs.drinkFrom, prefs.drinkTo) else null,
+        )
+        val unknown = listOf(w.raiseToWake, w.doNotDisturb, w.sedentary, w.h12).any { it == null }
+        return frames.map { frame -> Step({ frame }) } +
+            listOfNotNull(if (unknown) Step({ Protocol.readSettings() }) else null)
+    }
+
+    private fun seed(watch: WatchSettings) {
+        val w = prefs.wanted
+        prefs.wanted = WatchSettings(
+            w.raiseToWake ?: watch.raiseToWake,
+            w.doNotDisturb ?: watch.doNotDisturb,
+            w.sedentary ?: watch.sedentary,
+            w.h12 ?: watch.h12,
+        )
+    }
+
+    /** Olvida el reloj en el telefono. No le manda nada al reloj. */
+    fun forget() {
+        prefs.address = null
+        link.close()
+        update("Sin conectar")
+    }
+
     private fun connect() {
         prefs.address?.let(link::connect)
     }
@@ -112,7 +180,7 @@ class WatchService : Service() {
     }
 
     private fun notification() = Notification.Builder(this, CHANNEL)
-        .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+        .setSmallIcon(R.drawable.ic_watch_small)
         .setContentTitle("Watch T22")
         .setContentText(state)
         .setOngoing(true)

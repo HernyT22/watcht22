@@ -48,6 +48,28 @@ object Protocol {
 
     fun callEnded() = frame(0x02, 0x11, byteArrayOf(0, 0))
 
+    fun findWatch() = frame(0x02, 0x0B, byteArrayOf(1))
+
+    fun readSettings() = frame(0x09, 0x00)
+
+    fun timeFormat(h12: Boolean) = frame(0x02, 0x1A, byteArrayOf(if (h12) 1 else 0))
+
+    /** Horarios en minutos desde la medianoche. */
+    fun raiseToWake(window: Window) = frame(0x02, 0x09, window.bytes())
+
+    fun doNotDisturb(window: Window) = frame(0x02, 0x14, window.bytes())
+
+    /** Cada 60 min, lunes a viernes. El reloj solo acepta horas enteras. */
+    fun sedentaryReminder(on: Boolean, from: Int = 9, to: Int = 18) =
+        frame(0x02, 0x05, byteArrayOf(0, if (on) 1 else 0, 0, 0, 2, from.toByte(), to.toByte(), 0x1F))
+
+    /** Cada 90 min, todos los dias. El reloj solo acepta horas enteras. */
+    fun drinkReminder(on: Boolean, from: Int = 9, to: Int = 21) =
+        frame(0x02, 0x21, byteArrayOf(0, if (on) 1 else 0, 6, from.toByte(), to.toByte(), 0x7F))
+
+    /** Documentado como 0D/00, sin datos. BORRA el reloj; nunca probado en este modelo. */
+    fun factoryReset() = frame(0x0D, 0x00, ByteArray(0))
+
     fun chunks(frame: ByteArray): List<ByteArray> =
         (frame.indices step 20).map { frame.copyOfRange(it, minOf(it + 20, frame.size)) }
 

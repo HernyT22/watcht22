@@ -1,0 +1,6 @@
+<resources>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <!-- Iconos oscuros en la barra de estado, para que se vean sobre fondo claro. -->
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

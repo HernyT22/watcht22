@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telecom.TelecomManager
 import com.hernyt22.watcht22.protocol.Protocol
 import com.hernyt22.watcht22.protocol.TextFilter
 
@@ -29,11 +30,13 @@ class NotificationListener : NotificationListenerService() {
         val n = sbn.notification
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         if (n.category == Notification.CATEGORY_CALL) {
-            if (sbn.packageName.startsWith("com.whatsapp")) return whatsappCall(watch, sbn, title)
+            val dialer = getSystemService(TelecomManager::class.java).defaultDialerPackage
+            if (sbn.packageName != dialer) return appCall(watch, sbn, title)
             watch.callerName = TextFilter.clean(title).ifEmpty { null }
             return
         }
-        if (sbn.packageName !in Prefs(this).apps) return
+        val prefs = Prefs(this)
+        if (!prefs.messages || sbn.packageName !in prefs.apps) return
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
         val body = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val cleanTitle = TextFilter.clean(title)
@@ -44,28 +47,35 @@ class NotificationListener : NotificationListenerService() {
 
         val type = if (sbn.packageName.startsWith("com.whatsapp")) Protocol.TYPE_WHATSAPP else Protocol.TYPE_OTHER
         // Vibracion corta: se corta a los 0,5 s y se vuelve a encender.
-        watch.send(
+        val queued = watch.send(
             Step({ Protocol.notification(type, cleanTitle, cleanBody) }),
             Step(null, 500),
             Step({ Protocol.vibration(false) }),
             Step(null, 2500),
             Step({ Protocol.vibration(true) }),
         )
+        if (queued) prefs.addLog("Aviso enviado: ${appName(sbn.packageName)}")
     }
 
-    /** WhatsApp no pasa por la telefonia: se sigue su aviso de llamada. */
-    private fun whatsappCall(watch: WatchService, sbn: StatusBarNotification, title: String) {
+    /** Las llamadas de apps (WhatsApp, Discord...) no pasan por la telefonia: se sigue su aviso. */
+    private fun appCall(watch: WatchService, sbn: StatusBarNotification, title: String) {
         if (isIncoming(sbn.notification)) {
-            if (ringingKey != null || sbn.packageName !in Prefs(this).apps) return
+            val prefs = Prefs(this)
+            if (ringingKey != null || !prefs.calls || sbn.packageName !in prefs.apps) return
             ringingKey = sbn.key
-            val name = TextFilter.clean(title).ifEmpty { "WhatsApp" }
-            watch.send(Step({ Protocol.callRinging(name) }))
+            val app = appName(sbn.packageName)
+            val name = TextFilter.clean(title).ifEmpty { app }
+            if (watch.send(Step({ Protocol.callRinging(name) }))) prefs.addLog("Llamada de $app")
             // Por si el aviso nunca cambia ni se quita.
             handler.postDelayed(stopRinging, 60_000)
         } else if (sbn.key == ringingKey) {
             stopRinging.run() // atendida
         }
     }
+
+    private fun appName(pkg: String) = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
 
     private fun isIncoming(n: Notification): Boolean {
         val type = n.extras.getInt("android.callType", 0)

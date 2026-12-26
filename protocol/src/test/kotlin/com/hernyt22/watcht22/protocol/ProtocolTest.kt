@@ -25,6 +25,30 @@ class ProtocolTest {
         assertContentEquals(hex("DF 00 06 01 02 10 08 00 01 01"), Protocol.vibration(true))
     }
 
+    @Test fun commandsTheWatchAccepted() {
+        assertContentEquals(hex("DF 00 0A 22 02 10 14 00 05 00 05 28 01 E0"), Protocol.doNotDisturb(Window(false, 1320, 480)))
+        assertContentEquals(hex("DF 00 06 04 02 10 0B 00 01 01"), Protocol.findWatch())
+        assertContentEquals(hex("DF 00 05 FD 09 10 00 00 00"), Protocol.readSettings())
+        assertContentEquals(hex("DF 00 06 12 02 10 1A 00 01 00"), Protocol.timeFormat(false))
+    }
+
+    @Test fun parsesSettingsReadFromTheWatch() {
+        val reply = hex(
+            "DF 00 4C C0 09 01 09 00 47 01 95 55 0D 20 02 00 00 13 88 03 00 00 00 0F 01 08 16 7F " +
+                "04 01 01 01 01 01 01 01 01 01 01 01 05 01 05 28 01 E0 06 01 02 04 01 07 01 01 E0 05 28 " +
+                "08 00 00 00 3C 01 E0 05 28 09 01 05 28 01 E0 0B 00 0C 00 0E 00 00 00",
+        )
+        val settings = WatchSettings.parse(reply)
+        assertEquals(Window(true, 480, 1320), settings.raiseToWake)
+        assertEquals(Window(true, 1320, 480), settings.doNotDisturb)
+        assertEquals(false, settings.sedentary)
+        assertEquals(false, settings.h12)
+    }
+
+    @Test fun factoryReset() {
+        assertContentEquals(hex("DF 00 05 01 0D 10 00 00 00"), Protocol.factoryReset())
+    }
+
     @Test fun calls() {
         assertContentEquals(hex("DF 00 0D 77 02 10 11 00 08 01 00 50 72 75 65 62 61"), Protocol.callRinging("Prueba"))
         assertContentEquals(hex("DF 00 07 0B 02 10 11 00 02 00 00"), Protocol.callEnded())

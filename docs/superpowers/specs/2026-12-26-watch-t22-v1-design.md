@@ -11,8 +11,10 @@ Reemplazar a Hryfine en tu reloj (se anuncia como `Watch4 Pro`) con una app prop
 1. **Reconexión automática:** vuelve a conectarse al volver al alcance, al prender el Bluetooth y al reiniciar el teléfono.
 2. **Hora:** la pone al conectar.
 3. **Notificaciones:** WhatsApp y las apps que elijas, con vibración corta, sin sonido propio y sin emojis.
-4. **Llamadas (del teléfono y de WhatsApp):** el reloj avisa y deja de sonar apenas atendés o cortás en el teléfono.
+4. **Llamadas (del teléfono y de las apps que elijas):** el reloj avisa y deja de sonar apenas atendés o cortás en el teléfono.
 5. **Batería:** la app no consulta nada en forma periódica; solo actúa cuando hay algo que mandar.
+
+**Agregado tras la primera demo:** ícono propio, registro en vivo, interruptores de mensajes y llamadas, y ajustes del reloj (levantar la mano, no molestar, aviso para moverme, aviso de agua, formato 12 h), más "enviar prueba" y "buscar reloj".
 
 **Fuera de la versión 1:** esfera propia (segunda etapa), agente de IA (después), alarmas.
 **No se hace:** salud, juegos, cámara, NFC, cambios al firmware.

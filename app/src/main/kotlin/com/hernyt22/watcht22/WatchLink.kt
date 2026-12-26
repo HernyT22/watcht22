@@ -11,9 +11,12 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import com.hernyt22.watcht22.protocol.FrameReader
 import com.hernyt22.watcht22.protocol.Incoming
 import com.hernyt22.watcht22.protocol.Protocol
+import com.hernyt22.watcht22.protocol.WatchSettings
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -22,7 +25,12 @@ class Step(val frame: (() -> ByteArray)?, val pauseMs: Long = 0)
 
 /** Conexion BLE con el reloj. Todo corre en el hilo principal. */
 @SuppressLint("MissingPermission")
-class WatchLink(private val context: Context, private val onState: (String) -> Unit) {
+class WatchLink(
+    private val context: Context,
+    private val onState: (String) -> Unit,
+    private val appSettings: () -> List<Step>,
+    private val onSettings: (WatchSettings) -> Unit,
+) {
     private val service = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9f")
     private val writeId = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9f")
     private val notifyId = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9f")
@@ -37,8 +45,16 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
     private var ready = false
     private var busy = false
     private var writing = false
+    private var pausing = false
     private var waiting: Pair<Int, Int>? = null
+    private var sentAt = 0L
     private val ackTimeout = Runnable { stepDone() }
+    private val pauseDone = Runnable { stepDone() }
+
+    // El reloj deja el enlace en 500 ms: cada orden tardaba cerca de 1 s. Se acelera solo mientras hay trabajo.
+    private val relax = Runnable {
+        gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
+    }
 
     /** Con autoConnect Android vuelve a conectar solo cuando el reloj aparece. */
     fun connect(address: String) {
@@ -57,16 +73,34 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
     }
 
     /** Si el reloj no esta conectado, el mensaje se descarta. */
-    fun send(vararg steps: Step) {
-        if (!ready || queue.size > 60) return
+    fun send(vararg steps: Step): Boolean {
+        if (!ready || queue.size > 60) return false
         queue.addAll(steps)
         next()
+        return true
+    }
+
+    /** Para lo que toca el usuario: no espera las pausas del corte de vibracion. */
+    fun sendNow(vararg steps: Step): Boolean {
+        if (!ready) return false
+        queue.removeAll { it.frame == null }
+        if (pausing) stepDone()
+        return send(*steps)
+    }
+
+    /** Enlace rapido por 10 segundos. Hay que repetirlo: el reloj vuelve a pedir el lento. */
+    fun boost() {
+        if (!ready) return
+        gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+        handler.removeCallbacks(relax)
+        handler.postDelayed(relax, 10_000)
     }
 
     private fun resetState() {
         ready = false
         busy = false
         writing = false
+        pausing = false
         waiting = null
         tx = null
         queue.clear()
@@ -79,18 +113,23 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
         if (busy || !ready) return
         val step = queue.removeFirstOrNull() ?: return
         busy = true
+        boost()
         val frame = step.frame?.invoke()
         if (frame == null) {
-            handler.postDelayed(::stepDone, step.pauseMs)
+            pausing = true
+            handler.postDelayed(pauseDone, step.pauseMs)
             return
         }
         waiting = (frame[4].toInt() and 0xFF) to (frame[6].toInt() and 0xFF)
         handler.postDelayed(ackTimeout, 5000)
+        sentAt = SystemClock.elapsedRealtime()
         write(Protocol.chunks(frame))
     }
 
     private fun stepDone() {
         handler.removeCallbacks(ackTimeout)
+        handler.removeCallbacks(pauseDone)
+        pausing = false
         waiting = null
         busy = false
         next()
@@ -118,7 +157,7 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
                 // El mismo gatt con autoConnect queda esperando al reloj.
                 val wasReady = ready
                 resetState()
-                if (wasReady) onState("Desconectado (codigo $status)")
+                if (wasReady) onState("Desconectado (código $status)")
                 g.connect()
             }
         }
@@ -141,6 +180,7 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
                 Step({ Protocol.time(LocalDateTime.now()) }),
                 // Por si un corte dejo la vibracion apagada.
                 Step({ Protocol.vibration(true) }),
+                *appSettings().toTypedArray(),
             )
         }
 
@@ -153,8 +193,14 @@ class WatchLink(private val context: Context, private val onState: (String) -> U
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
             when (val message = reader.add(value)) {
-                is Incoming.Ack -> if (waiting == message.cmd to message.key) stepDone()
-                is Incoming.Data -> write(listOf(Protocol.ack(message.cmd, message.key)))
+                is Incoming.Ack -> if (waiting == message.cmd to message.key) {
+                    Log.d("WatchT22", "respuesta %02x/%02x en %d ms".format(message.cmd, message.key, SystemClock.elapsedRealtime() - sentAt))
+                    stepDone()
+                }
+                is Incoming.Data -> {
+                    write(listOf(Protocol.ack(message.cmd, message.key)))
+                    if (message.cmd == 0x09) onSettings(WatchSettings.parse(message.frame))
+                }
                 null -> Unit
             }
         }

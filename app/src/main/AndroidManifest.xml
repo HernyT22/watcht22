@@ -15,14 +15,15 @@
         </intent>
     </queries>
 
-    <application android:label="Watch T22" android:allowBackup="false"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+    <application android:label="Watch T22" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+        android:theme="@style/AppTheme">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".AppsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <service android:name=".WatchService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />
         <service android:name=".NotificationListener" android:exported="true" android:label="Watch T22"

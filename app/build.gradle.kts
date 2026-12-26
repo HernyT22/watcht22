@@ -16,4 +16,8 @@ android {
     }
 }
 
-dependencies { implementation(project(":protocol")) }
+dependencies {
+    implementation(project(":protocol"))
+    // Lector de QR de Google: no pide permiso de camara.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+}
