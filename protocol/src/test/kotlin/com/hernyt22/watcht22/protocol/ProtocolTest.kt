@@ -49,6 +49,11 @@ class ProtocolTest {
         assertContentEquals(hex("DF 00 05 01 0D 10 00 00 00"), Protocol.factoryReset())
     }
 
+    @Test fun pairCallAudio() {
+        assertContentEquals(hex("DF 00 06 04 02 10 0A 00 01 02"), Protocol.pairCallAudio())
+        assertContentEquals(hex("DF 00 06 03 02 10 0A 00 01 01"), Protocol.stopCallAudio())
+    }
+
     @Test fun calls() {
         assertContentEquals(hex("DF 00 0D 77 02 10 11 00 08 01 00 50 72 75 65 62 61"), Protocol.callRinging("Prueba"))
         assertContentEquals(hex("DF 00 07 0B 02 10 11 00 02 00 00"), Protocol.callEnded())
@@ -84,5 +89,25 @@ class ProtocolTest {
         val frame = Protocol.notification(Protocol.TYPE_OTHER, "T", "ñ".repeat(300))
         val text = String(frame, 12, frame.size - 12, Charsets.UTF_8)
         assertEquals("T:" + "ñ".repeat(97), text)
+    }
+
+    // Tramas capturadas de HryFine en este reloj (docs/captura-ajustes.md).
+    @Test
+    fun healthSettingsMatchCapture() {
+        fun hex(f: ByteArray) = f.joinToString("") { "%02x".format(it) }
+        assertEquals("df000d6802101600080101003c01e00528", hex(Protocol.autoHeartRate(true)))
+        assertEquals("df000d6602101600080000003c01e00528", hex(Protocol.autoHeartRate(false)))
+        assertEquals("df000a1e02100f000501052801e0", hex(Protocol.sleepMonitor(true)))
+        assertEquals("df000a1d02100f000500052801e0", hex(Protocol.sleepMonitor(false)))
+        assertEquals("df0006ff021006000101", hex(Protocol.wearingHand(right = false)))
+        assertEquals("df000600021006000102", hex(Protocol.wearingHand(right = true)))
+    }
+
+    @Test
+    fun healthSettingsCarryChosenTimes() {
+        val pulse = Protocol.autoHeartRate(true, from = 9 * 60 + 30, to = 21 * 60, every = 120)
+        assertEquals("01010078023a04ec", pulse.drop(9).joinToString("") { "%02x".format(it) })
+        val sleep = Protocol.sleepMonitor(true, from = 23 * 60, to = 7 * 60)
+        assertEquals("01056401a4", sleep.drop(9).joinToString("") { "%02x".format(it) })
     }
 }

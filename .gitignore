@@ -5,3 +5,7 @@ local.properties
 *.jks
 *.keystore
 .kotlin/
+# Binario de Bluetrum: solo uso personal, no se sube.
+app/libs/
+design/tienda/
+app/src/main/assets/tienda/

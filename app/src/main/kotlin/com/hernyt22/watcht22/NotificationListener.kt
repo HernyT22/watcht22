@@ -37,11 +37,17 @@ class NotificationListener : NotificationListenerService() {
         }
         val prefs = Prefs(this)
         if (!prefs.messages || sbn.packageName !in prefs.apps) return
+        // Antes de anotarlo como enviado: si el aviso cambia despues del ahorro, sale.
+        if (prefs.saverOn && sbn.packageName !in prefs.saverApps) return
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_GROUP_SUMMARY) != 0) return
         val body = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val cleanTitle = TextFilter.clean(title)
         val cleanBody = TextFilter.clean(body)
         if (cleanTitle.isEmpty() && cleanBody.isEmpty()) return
+        if (sbn.packageName.startsWith("com.whatsapp") && TextFilter.isSyncNotice(cleanTitle, cleanBody)) {
+            prefs.addLog("Aviso de sincronización de WhatsApp filtrado")
+            return
+        }
         val signature = "$cleanTitle\n$cleanBody"
         if (sent.put(sbn.key, signature) == signature) return
 
@@ -52,7 +58,7 @@ class NotificationListener : NotificationListenerService() {
             Step(null, 500),
             Step({ Protocol.vibration(false) }),
             Step(null, 2500),
-            Step({ Protocol.vibration(true) }),
+            Step({ Protocol.vibration(prefs.vibrationNow) }),
         )
         if (queued) prefs.addLog("Aviso enviado: ${appName(sbn.packageName)}")
     }

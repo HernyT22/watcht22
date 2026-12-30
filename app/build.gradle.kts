@@ -18,6 +18,8 @@ android {
 
 dependencies {
     implementation(project(":protocol"))
+    // Conversor de imagenes de Bluetrum (ver app/libs, fuera de git).
+    implementation(fileTree("libs") { include("*.aar") })
     // Lector de QR de Google: no pide permiso de camara.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

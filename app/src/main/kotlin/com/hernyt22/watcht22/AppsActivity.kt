@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -29,6 +30,9 @@ class AppsActivity : Activity() {
     private lateinit var all: List<App>
     private var shown = listOf<App>()
     private val selected = mutableSetOf<String>()
+
+    /** La misma lista sirve para elegir que apps avisan durante el ahorro. */
+    private val saver by lazy { intent.getBooleanExtra(SAVER, false) }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -49,13 +53,15 @@ class AppsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        selected += prefs.apps
+        selected += if (saver) prefs.saverApps else prefs.apps
 
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         // Las elegidas primero.
         all = packageManager.queryIntentActivities(launcher, 0)
             .distinctBy { it.activityInfo.packageName }
             .filter { it.activityInfo.packageName != packageName }
+            // En ahorro solo tiene sentido elegir entre las que ya avisan.
+            .filter { !saver || it.activityInfo.packageName in prefs.apps }
             .map { App(it.activityInfo.packageName, it.loadLabel(packageManager).toString(), it.loadIcon(packageManager)) }
             .sortedWith(compareBy<App> { it.pkg !in selected }.thenBy { it.name.lowercase() })
         shown = all
@@ -82,20 +88,24 @@ class AppsActivity : Activity() {
             setOnItemClickListener { _, _, position, _ ->
                 val pkg = shown[position].pkg
                 if (!selected.remove(pkg)) selected += pkg
-                prefs.apps = selected.toSet()
+                if (saver) prefs.saverApps = selected.toSet() else prefs.apps = selected.toSet()
                 this@AppsActivity.adapter.notifyDataSetChanged()
             }
         }
 
         window.decorView.setBackgroundColor(BACKGROUND)
-        setContentView(LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            setPadding(dp(16), dp(16), dp(16), 0)
-            addView(label("Apps que avisan en el reloj", 20f, TEXT))
-            addView(label("Mensajes y llamadas. Se guarda solo.", 13f, MUTED))
+            setPadding(dp(20), dp(20), dp(20), dp(8))
+            addView(label(if (saver) "Apps que avisan en ahorro" else "Apps que avisan en el reloj", 20f, TEXT))
+            val help = if (saver) "Solo mensajes; las llamadas avisan igual. Se guarda solo." else "Mensajes y llamadas. Se guarda solo."
+            addView(label(help, 13f, MUTED))
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(12), 0, dp(8)) })
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        setContentView(FrameLayout(this).apply {
+            fitsSystemWindows = true
+            addView(content)
         })
     }
 
@@ -129,10 +139,11 @@ class AppsActivity : Activity() {
         setTextColor(color)
     }
 
-    private companion object {
-        val BACKGROUND = Color.rgb(241, 245, 249)
-        val TEXT = Color.rgb(15, 23, 42)
-        val CARD = Color.WHITE
-        val MUTED = Color.rgb(100, 116, 139)
+    companion object {
+        const val SAVER = "saver"
+        private val BACKGROUND = Color.rgb(241, 245, 249)
+        private val TEXT = Color.rgb(15, 23, 42)
+        private val CARD = Color.WHITE
+        private val MUTED = Color.rgb(100, 116, 139)
     }
 }
